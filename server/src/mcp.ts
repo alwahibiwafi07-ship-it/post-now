@@ -173,8 +173,8 @@ const tools: Tool[] = [
         }, ['platform', 'mode']),
         run: async (s, a) => {
             const platform = a.platform as Platform
-            const profileId = a.profile_id || s.data.profiles[0]?.id
-            if (!profileId || !s.data.profiles.some((p) => p.id === profileId)) throw new ToolError('Profile not found. Create one with create_profile first.')
+            const profileId = a.profile_id || s.ensureProfile()
+            if (!s.data.profiles.some((p) => p.id === profileId)) throw new ToolError('Profile not found. Call list_profiles to see valid ids.')
             const base = { id: uid('a_'), profileId, platform, createdAt: new Date().toISOString(), status: 'ok' as const, lastCheckedAt: new Date().toISOString() }
             let acc: Account
             if (a.mode === 'live' && PLATFORMS[platform].oauth) {

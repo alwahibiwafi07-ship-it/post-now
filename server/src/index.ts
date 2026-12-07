@@ -168,12 +168,20 @@ export class PostNowStore extends DurableObject<Env> {
         }))
     }
 
+    //server baru masih kosong, buat satu profil supaya akun bisa langsung dihubungkan
+    ensureProfile() {
+        if (!this.data.profiles.length) {
+            this.dispatch({ type: 'profile.add', profile: { id: uid('p_'), name: 'Utama', color: '#f97316', createdAt: new Date().toISOString() } })
+        }
+        return this.data.profiles[0].id
+    }
+
     async startOAuth(platform: string, profileId?: string, returnTo?: string) {
         const p = PROVIDERS[platform as Platform]
         if (!p) throw new Error(`${platform} tidak memakai login oauth`)
         if (!isConfigured(this.env, p)) throw new Error(`${p.name} belum disiapkan di server. Isi secret ${p.secrets.join(' dan ')} (lihat README).`)
-        const pid = profileId || this.data.profiles[0]?.id
-        if (!pid || !this.data.profiles.some((x) => x.id === pid)) throw new Error('Profil tidak ditemukan, buat profil dulu')
+        const pid = profileId || this.ensureProfile()
+        if (!this.data.profiles.some((x) => x.id === pid)) throw new Error('Profil tidak ditemukan')
         if (returnTo && !/^https?:\/\//.test(returnTo)) throw new Error('Alamat kembali tidak valid')
         const state = crypto.randomUUID()
         await this.ctx.storage.put(`oauth:${state}`, { platform: p.platform, profileId: pid, returnTo, at: Date.now() } satisfies OAuthState)
@@ -376,7 +384,8 @@ export default {
         if (url.pathname === '/') {
             return withCors(json({ name: 'Post Now API', mcp: `${url.origin}/mcp`, docs: 'https://github.com/alwahibiwafi07-ship-it/post-now' }))
         }
-        if (url.pathname.startsWith('/internal')) return withCors(json({ error: 'Tidak ditemukan' }, 404))
+        //claude.ai mengecek login oauth di sini, kunci kita lewat ?key= jadi jawab tidak ada
+        if (url.pathname.startsWith('/internal') || url.pathname.startsWith('/.well-known/')) return withCors(json({ error: 'Tidak ditemukan' }, 404))
         if (!env.API_KEY) return withCors(json({ error: 'API_KEY belum diset di server' }, 500))
         //callback oauth dan link media dipanggil platform lain, keamanannya lewat state dan tanda tangan
         if (url.pathname.startsWith('/oauth/') || url.pathname.startsWith('/public/')) return store(env).fetch(req)
