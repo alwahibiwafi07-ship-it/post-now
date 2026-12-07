@@ -1,72 +1,36 @@
 import { useEffect } from 'react'
-import { adapters, publishLive, verifyLive, type MediaFile } from './adapters'
+import { adapters, verifyLive } from './adapters'
 import { getMedia } from './media'
-import { PLATFORMS } from './platforms'
+import { publishCore, duePosts, type PublishEnv } from './publishCore'
+import { pickData } from './ops'
 import { useStore } from './store'
-import type { Account, PostStatus } from './types'
-import { errorText, sleep, uid } from './utils'
+import { api, pull, waitForSync } from './sync'
+import type { PostStatus } from './types'
+import { errorText, sleep } from './utils'
 
-const DEMO_ERRORS = [
-    'Rate limit tercapai (simulasi). Coba ulang nanti.',
-    'Token akses kedaluwarsa (simulasi). Hubungkan ulang akun.',
-    'Server platform sedang sibuk (simulasi).',
-]
-
-//mode demo: pura-pura posting dengan jeda dan kadang gagal
-async function publishDemo(acc: Account) {
-    await sleep(600 + Math.random() * 1200)
-    if (Math.random() < useStore.getState().settings.demoFailRate) {
-        throw new Error(DEMO_ERRORS[Math.floor(Math.random() * DEMO_ERRORS.length)])
-    }
-    const id = uid()
-    return { url: `https://demo.postnow.app/${acc.platform}/${id}`, externalId: id }
+const localEnv: PublishEnv = {
+    getData: () => pickData(useStore.getState()),
+    dispatch: (op) => useStore.getState().dispatch(op),
+    loadMedia: (m) => getMedia(m.id),
+    get failRate() {
+        return useStore.getState().settings.demoFailRate
+    },
 }
 
-const running = new Set<string>()
-
-export async function publishPost(postId: string) {
-    if (running.has(postId)) return
-    running.add(postId)
-    const store = useStore.getState()
-    try {
-        const post = store.posts.find((p) => p.id === postId)
-        if (!post) return
-        store.updatePost(postId, { status: 'publishing' })
-
-        //ambil file media dari indexeddb
-        const files: MediaFile[] = []
-        for (const m of post.media) {
-            const blob = await getMedia(m.id)
-            if (blob) files.push({ blob, name: m.name, kind: m.kind })
+//mode server: server yang memposting, browser cuma minta
+export async function publishPost(postId: string): Promise<PostStatus | undefined> {
+    if (useStore.getState().server) {
+        try {
+            await waitForSync()
+            //tampilan langsung berubah, status asli nanti datang dari server
+            useStore.setState((s) => ({ posts: s.posts.map((p) => (p.id === postId ? { ...p, status: 'publishing' } : p)) }))
+            const res = await api<{ status: PostStatus }>(`/api/posts/${postId}/publish`, { method: 'POST' })
+            return res.status
+        } finally {
+            await pull()
         }
-
-        const pending = post.targets.filter((t) => t.status !== 'published')
-        await Promise.all(pending.map(async (t) => {
-            const acc = useStore.getState().accounts.find((a) => a.id === t.accountId)
-            const label = acc ? `${PLATFORMS[acc.platform].name} (${acc.handle})` : 'akun terhapus'
-            try {
-                if (!acc) throw new Error('Akun tidak ditemukan')
-                const text = t.contentOverride ?? post.content
-                const res = acc.mode === 'demo' ? await publishDemo(acc) : await publishLive(acc, text, files)
-                useStore.getState().updateTarget(postId, t.accountId, {
-                    status: 'published', url: res.url, externalId: res.externalId, publishedAt: new Date().toISOString(), error: undefined,
-                })
-            } catch (e) {
-                useStore.getState().updateTarget(postId, t.accountId, { status: 'failed', error: errorText(e) })
-                useStore.getState().log('error', `Gagal posting ke ${label}: ${errorText(e)}`)
-            }
-        }))
-
-        const fresh = useStore.getState().posts.find((p) => p.id === postId)!
-        const ok = fresh.targets.filter((t) => t.status === 'published').length
-        const status: PostStatus = ok === fresh.targets.length ? 'published' : ok === 0 ? 'failed' : 'partial'
-        useStore.getState().updatePost(postId, { status, publishedAt: ok ? new Date().toISOString() : fresh.publishedAt })
-        if (status === 'published') useStore.getState().log('success', `Post terbit di ${ok} akun`)
-        else if (status === 'partial') useStore.getState().log('info', `Post terbit di ${ok} dari ${fresh.targets.length} akun`)
-        return status
-    } finally {
-        running.delete(postId)
     }
+    return publishCore(localEnv, postId)
 }
 
 export async function retryAllFailed() {
@@ -140,19 +104,18 @@ export async function syncBlueskyInbox() {
     return { accounts: list.length, total }
 }
 
-//penjadwal: cek tiap 15 detik apakah ada post yang sudah waktunya
+//penjadwal browser, hanya jalan kalau tidak pakai server (server punya cron sendiri)
 export function useScheduler() {
+    const server = useStore((s) => s.server)
     useEffect(() => {
+        if (server) return
         //post yang tertahan karena tab ditutup saat proses posting, dijadwalkan ulang
         const s = useStore.getState()
         s.posts.filter((p) => p.status === 'publishing').forEach((p) => s.updatePost(p.id, { status: 'scheduled', scheduledAt: p.scheduledAt ?? new Date().toISOString() }))
         const tick = () => {
-            const { posts, settings } = useStore.getState()
-            if (!settings.autoPublish) return
-            const now = Date.now()
-            posts
-                .filter((p) => p.status === 'scheduled' && p.scheduledAt && new Date(p.scheduledAt).getTime() <= now)
-                .forEach((p) => publishPost(p.id))
+            const st = useStore.getState()
+            if (!st.settings.autoPublish || st.server) return
+            duePosts(pickData(st)).forEach((p) => publishCore(localEnv, p.id))
         }
         tick()
         const timer = setInterval(tick, 15000)
@@ -161,5 +124,5 @@ export function useScheduler() {
             clearInterval(timer)
             document.removeEventListener('visibilitychange', tick)
         }
-    }, [])
+    }, [server])
 }

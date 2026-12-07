@@ -1,21 +1,29 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { Account, Activity, Conversation, Message, Post, PostTarget, Profile, Settings } from './types'
+import { applyOp, pickData, type AppData, type Op } from './ops'
 import { createSeed } from './seed'
 import { uid } from './utils'
 import { clearMedia, deleteMedia } from './media'
 
-export interface AppData {
-    profiles: Profile[]
-    accounts: Account[]
-    posts: Post[]
-    conversations: Conversation[]
-    activity: Activity[]
+export type { AppData } from './ops'
+
+export interface ServerConfig {
+    url: string
+    key: string
 }
 
 interface State extends AppData {
     activeProfileId: string
     settings: Settings
+    server: ServerConfig | null
+    serverVersion: number
+    syncStatus: 'off' | 'ok' | 'syncing' | 'error'
+    syncError?: string
+    dispatch: (op: Op) => void
+    replaceData: (data: AppData, version: number) => void
+    setServer: (server: ServerConfig | null) => void
+    setSync: (status: State['syncStatus'], error?: string) => void
     setActiveProfile: (id: string) => void
     addProfile: (name: string, color: string) => Profile
     updateProfile: (id: string, patch: Partial<Profile>) => void
@@ -37,111 +45,98 @@ interface State extends AppData {
     clearAll: () => void
 }
 
+//sync.ts memasang listener ini untuk mengirim operasi ke server
+export const opBus: { listener: ((op: Op) => void) | null } = { listener: null }
+
 const defaultSettings: Settings = { theme: 'system', demoFailRate: 0.08, autoPublish: true }
 const now = () => new Date().toISOString()
 
 export const useStore = create<State>()(
     persist(
-        (set, get) => ({
-            ...createSeed(),
-            activeProfileId: 'all',
-            settings: defaultSettings,
+        (set, get) => {
+            const dispatch = (op: Op) => {
+                set((s) => applyOp(pickData(s), op))
+                if (get().server) opBus.listener?.(op)
+            }
+            return {
+                ...createSeed(),
+                activeProfileId: 'all',
+                settings: defaultSettings,
+                server: null,
+                serverVersion: 0,
+                syncStatus: 'off',
 
-            setActiveProfile: (id) => set({ activeProfileId: id }),
+                dispatch,
+                replaceData: (data, version) => set({ ...pickData(data), serverVersion: version }),
+                setServer: (server) => set({ server, serverVersion: 0, syncStatus: server ? 'syncing' : 'off', syncError: undefined }),
+                setSync: (syncStatus, syncError) => set({ syncStatus, syncError }),
 
-            addProfile: (name, color) => {
-                const profile = { id: uid('p_'), name, color, createdAt: now() }
-                set((s) => ({ profiles: [...s.profiles, profile] }))
-                return profile
-            },
-            updateProfile: (id, patch) => set((s) => ({ profiles: s.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)) })),
-            deleteProfile: (id) => {
-                const s = get()
-                const accIds = new Set(s.accounts.filter((a) => a.profileId === id).map((a) => a.id))
-                s.posts.filter((p) => p.profileId === id).forEach((p) => get().deletePost(p.id))
-                set((s) => ({
-                    profiles: s.profiles.filter((p) => p.id !== id),
-                    accounts: s.accounts.filter((a) => a.profileId !== id),
-                    conversations: s.conversations.filter((c) => !accIds.has(c.accountId)),
-                    activeProfileId: s.activeProfileId === id ? 'all' : s.activeProfileId,
-                }))
-            },
+                setActiveProfile: (id) => set({ activeProfileId: id }),
 
-            addAccount: (a) => {
-                const account = { ...a, id: uid('a_'), createdAt: now() }
-                set((s) => ({ accounts: [...s.accounts, account] }))
-                return account
-            },
-            updateAccount: (id, patch) => set((s) => ({ accounts: s.accounts.map((a) => (a.id === id ? { ...a, ...patch } : a)) })),
-            deleteAccount: (id) => set((s) => ({
-                accounts: s.accounts.filter((a) => a.id !== id),
-                conversations: s.conversations.filter((c) => c.accountId !== id),
-                //target yang belum terbit ikut dihapus
-                posts: s.posts.map((p) => ({ ...p, targets: p.targets.filter((t) => t.accountId !== id || t.status === 'published') })),
-            })),
+                addProfile: (name, color) => {
+                    const profile = { id: uid('p_'), name, color, createdAt: now() }
+                    dispatch({ type: 'profile.add', profile })
+                    return profile
+                },
+                updateProfile: (id, patch) => dispatch({ type: 'profile.update', id, patch }),
+                deleteProfile: (id) => {
+                    get().posts.filter((p) => p.profileId === id).forEach((p) => get().deletePost(p.id))
+                    dispatch({ type: 'profile.delete', id })
+                    if (get().activeProfileId === id) set({ activeProfileId: 'all' })
+                },
 
-            savePost: (post) => set((s) => {
-                const exists = s.posts.some((p) => p.id === post.id)
-                const next = { ...post, updatedAt: now() }
-                return { posts: exists ? s.posts.map((p) => (p.id === post.id ? next : p)) : [next, ...s.posts] }
-            }),
-            updatePost: (id, patch) => set((s) => ({ posts: s.posts.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: now() } : p)) })),
-            updateTarget: (postId, accountId, patch) => set((s) => ({
-                posts: s.posts.map((p) => p.id !== postId ? p : {
-                    ...p,
-                    targets: p.targets.map((t) => (t.accountId === accountId ? { ...t, ...patch } : t)),
-                }),
-            })),
-            deletePost: (id) => {
-                const s = get()
-                const post = s.posts.find((p) => p.id === id)
-                if (!post) return
-                //hapus file media kalau tidak dipakai post lain
-                const others = new Set(s.posts.filter((p) => p.id !== id).flatMap((p) => p.media.map((m) => m.id)))
-                post.media.filter((m) => !others.has(m.id)).forEach((m) => deleteMedia(m.id).catch(() => {}))
-                set((s) => ({ posts: s.posts.filter((p) => p.id !== id) }))
-            },
+                addAccount: (a) => {
+                    const account = { ...a, id: uid('a_'), createdAt: now() }
+                    dispatch({ type: 'account.add', account })
+                    return account
+                },
+                updateAccount: (id, patch) => dispatch({ type: 'account.update', id, patch }),
+                deleteAccount: (id) => dispatch({ type: 'account.delete', id }),
 
-            upsertConversations: (list) => set((s) => {
-                const map = new Map(s.conversations.map((c) => [c.id, c]))
-                list.forEach((c) => map.set(c.id, map.has(c.id) ? { ...c, messages: map.get(c.id)!.messages.length >= c.messages.length ? map.get(c.id)!.messages : c.messages } : c))
-                return { conversations: [...map.values()] }
-            }),
-            addMessage: (convId, msg) => set((s) => ({
-                conversations: s.conversations.map((c) => c.id !== convId ? c : {
-                    ...c,
-                    messages: [...c.messages, { ...msg, id: uid('msg_'), at: now() }],
-                    updatedAt: now(),
-                    unread: msg.from === 'them',
-                }),
-            })),
-            markRead: (convId) => set((s) => ({ conversations: s.conversations.map((c) => (c.id === convId ? { ...c, unread: false } : c)) })),
+                savePost: (post) => dispatch({ type: 'post.save', post: { ...post, updatedAt: now() } }),
+                updatePost: (id, patch) => dispatch({ type: 'post.update', id, patch: { ...patch, updatedAt: now() } }),
+                updateTarget: (postId, accountId, patch) => dispatch({ type: 'post.target', postId, accountId, patch }),
+                deletePost: (id) => {
+                    const s = get()
+                    const post = s.posts.find((p) => p.id === id)
+                    if (!post) return
+                    //hapus file media kalau tidak dipakai post lain
+                    const others = new Set(s.posts.filter((p) => p.id !== id).flatMap((p) => p.media.map((m) => m.id)))
+                    post.media.filter((m) => !others.has(m.id)).forEach((m) => deleteMedia(m.id).catch(() => {}))
+                    dispatch({ type: 'post.delete', id })
+                },
 
-            log: (level, message) => set((s) => ({ activity: [{ id: uid('ev_'), at: now(), level, message }, ...s.activity].slice(0, 100) })),
-            updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
+                upsertConversations: (list) => dispatch({ type: 'conv.upsert', list }),
+                addMessage: (convId, msg) => dispatch({ type: 'conv.message', convId, message: { ...msg, id: uid('msg_'), at: now() } }),
+                markRead: (convId) => dispatch({ type: 'conv.read', id: convId }),
 
-            importData: (data) => set({ ...data, activeProfileId: 'all' }),
-            resetDemo: () => {
-                clearMedia().catch(() => {})
-                set({ ...createSeed(), activeProfileId: 'all' })
-            },
-            clearAll: () => {
-                clearMedia().catch(() => {})
-                const profile = { id: uid('p_'), name: 'Personal', color: '#f2552c', createdAt: now() }
-                set({ profiles: [profile], accounts: [], posts: [], conversations: [], activity: [], activeProfileId: 'all' })
-            },
-        }),
+                log: (level, message) => dispatch({ type: 'log', activity: { id: uid('ev_'), at: now(), level, message } }),
+                updateSettings: (patch) => set((s) => ({ settings: { ...s.settings, ...patch } })),
+
+                importData: (data) => {
+                    dispatch({ type: 'import', data })
+                    set({ activeProfileId: 'all' })
+                },
+                resetDemo: () => {
+                    clearMedia().catch(() => {})
+                    get().importData(createSeed())
+                },
+                clearAll: () => {
+                    clearMedia().catch(() => {})
+                    const profile = { id: uid('p_'), name: 'Personal', color: '#f2552c', createdAt: now() }
+                    get().importData({ profiles: [profile], accounts: [], posts: [], conversations: [], activity: [] })
+                },
+            }
+        },
         {
             name: 'post-now',
             version: 1,
             partialize: (s) => ({
-                profiles: s.profiles,
-                accounts: s.accounts,
-                posts: s.posts,
-                conversations: s.conversations,
-                activity: s.activity,
+                ...pickData(s),
                 activeProfileId: s.activeProfileId,
                 settings: s.settings,
+                server: s.server,
+                serverVersion: s.serverVersion,
             }),
         },
     ),
