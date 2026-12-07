@@ -15,6 +15,8 @@ export type Platform =
 //live = posting beneran lewat api, demo = simulasi
 export type AccountMode = 'live' | 'demo'
 
+export type Privacy = 'public' | 'unlisted' | 'private'
+
 export interface Profile {
     id: string
     name: string
@@ -30,6 +32,10 @@ export interface Account {
     name: string
     handle: string
     credentials: Record<string, string>
+    //akun oauth: token disimpan di server, bukan di credentials
+    oauth?: boolean
+    //privasi bawaan untuk upload video (youtube, tiktok)
+    privacy?: Privacy
     status: 'ok' | 'error'
     lastError?: string
     lastCheckedAt?: string
@@ -71,6 +77,12 @@ export interface Post {
     id: string
     profileId: string
     content: string
+    //judul video untuk youtube, kalau kosong pakai baris pertama konten
+    title?: string
+    //diberi label konten ai di youtube dan tiktok
+    aiGenerated?: boolean
+    //menimpa privasi bawaan akun untuk post ini
+    privacy?: Privacy
     media: MediaRef[]
     targets: PostTarget[]
     status: PostStatus

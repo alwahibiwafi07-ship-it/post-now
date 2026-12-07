@@ -29,6 +29,9 @@ export default function Compose() {
     const locked = existing && (existing.status === 'published' || existing.status === 'publishing')
 
     const [content, setContent] = useState('')
+    const [title, setTitle] = useState('')
+    const [aiGenerated, setAiGenerated] = useState(false)
+    const server = useStore((s) => s.server)
     const [media, setMedia] = useState<MediaRef[]>([])
     const [selected, setSelected] = useState<string[]>([])
     const [overrides, setOverrides] = useState<Record<string, string>>({})
@@ -45,6 +48,8 @@ export default function Compose() {
     useEffect(() => {
         if (existing) {
             setContent(existing.content)
+            setTitle(existing.title ?? '')
+            setAiGenerated(Boolean(existing.aiGenerated))
             setMedia(existing.media)
             setSelected(existing.targets.map((t) => t.accountId))
             const ov: Record<string, string> = {}
@@ -76,6 +81,7 @@ export default function Compose() {
     })), [selectedAccounts, content, media, overrides, customize])
 
     const hasErrors = issues.some((i) => i.errors.length > 0)
+    const hasVideo = media.some((m) => m.kind === 'video')
     const previewAccount = selectedAccounts.find((a) => a.id === activeTab) ?? selectedAccounts[0]
 
     const { grid } = useMemo(() => bestTimeGrid(allPosts, allAccounts), [allPosts, allAccounts])
@@ -126,6 +132,9 @@ export default function Compose() {
             id: existing?.id ?? uid('post_'),
             profileId: firstAcc.profileId,
             content,
+            title: title.trim() || undefined,
+            aiGenerated: aiGenerated || undefined,
+            privacy: existing?.privacy,
             media,
             targets,
             status: mode === 'draft' ? 'draft' : 'scheduled',
@@ -305,9 +314,27 @@ export default function Compose() {
                                     {uploading ? 'Mengunggah' : 'Media'}
                                 </button>
                             </div>
-                            <p className="muted mt-3 text-xs">Seret gambar atau video ke sini. File disimpan di browser kamu.</p>
+                            <p className="muted mt-3 text-xs">Seret gambar atau video ke sini. File disimpan {server ? 'di server Post Now kamu' : 'di browser kamu'}.</p>
                             <input ref={fileRef} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
                         </div>
+
+                        {hasVideo && (
+                            <div className="mt-4 space-y-3 rounded-xl bg-zinc-50 p-4 dark:bg-zinc-800/40">
+                                {selectedAccounts.some((a) => a.platform === 'youtube' || a.platform === 'facebook') && (
+                                    <div>
+                                        <label className="label">Judul video (YouTube, Facebook)</label>
+                                        <input value={title} onChange={(e) => setTitle(e.target.value)} maxLength={100} placeholder={content.split(/\n/).find((l) => l.trim())?.slice(0, 100) || 'Kosongkan untuk memakai baris pertama konten'} className="input" />
+                                    </div>
+                                )}
+                                <label className="flex cursor-pointer items-start gap-2 text-sm">
+                                    <input type="checkbox" checked={aiGenerated} onChange={(e) => setAiGenerated(e.target.checked)} className="mt-1 accent-brand-500" />
+                                    <span>
+                                        <b>Video ini dibuat AI</b>
+                                        <span className="muted block text-xs">Diberi label konten AI di YouTube dan TikTok, sesuai aturan kedua platform.</span>
+                                    </span>
+                                </label>
+                            </div>
+                        )}
                     </Card>
 
                     <Card className="p-5">

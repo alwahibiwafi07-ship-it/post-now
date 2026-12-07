@@ -48,3 +48,25 @@ jobs:
         if: steps.check.outputs.ready == 'true' && env.POSTNOW_API_KEY != ''
         working-directory: server
         run: printf '%s' "$POSTNOW_API_KEY" | npx wrangler secret put API_KEY
+      #kunci aplikasi youtube, tiktok, instagram, facebook, hanya yang sudah diisi
+      - name: Pasang secret platform
+        if: steps.check.outputs.ready == 'true'
+        working-directory: server
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          TIKTOK_CLIENT_KEY: ${{ secrets.TIKTOK_CLIENT_KEY }}
+          TIKTOK_CLIENT_SECRET: ${{ secrets.TIKTOK_CLIENT_SECRET }}
+          INSTAGRAM_APP_ID: ${{ secrets.INSTAGRAM_APP_ID }}
+          INSTAGRAM_APP_SECRET: ${{ secrets.INSTAGRAM_APP_SECRET }}
+          FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
+          FACEBOOK_APP_SECRET: ${{ secrets.FACEBOOK_APP_SECRET }}
+        run: |
+          FILE="$RUNNER_TEMP/secrets.json"
+          node -e "
+            const names = ['GOOGLE_CLIENT_ID','GOOGLE_CLIENT_SECRET','TIKTOK_CLIENT_KEY','TIKTOK_CLIENT_SECRET','INSTAGRAM_APP_ID','INSTAGRAM_APP_SECRET','FACEBOOK_APP_ID','FACEBOOK_APP_SECRET']
+            const out = Object.fromEntries(names.filter((n) => process.env[n]).map((n) => [n, process.env[n]]))
+            if (Object.keys(out).length) require('fs').writeFileSync(process.argv[1], JSON.stringify(out))
+            console.log('secret platform:', Object.keys(out).join(', ') || 'belum ada')
+          " "$FILE"
+          if [ -f "$FILE" ]; then npx wrangler secret bulk "$FILE"; rm "$FILE"; fi

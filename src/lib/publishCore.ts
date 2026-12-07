@@ -1,8 +1,16 @@
-import { publishLive, type MediaFile } from './adapters'
+import { publishLive, type MediaFile, type PublishResult } from './adapters'
 import type { AppData, Op } from './ops'
 import { PLATFORMS } from './platforms'
-import type { Account, MediaRef, PostStatus } from './types'
+import type { Account, MediaRef, Post, PostStatus } from './types'
 import { errorText, sleep, uid } from './utils'
+
+export interface OAuthJob {
+    account: Account
+    post: Post
+    text: string
+    media: MediaRef[]
+    files: MediaFile[]
+}
 
 //dipakai browser (mode lokal) dan server (mode server)
 export interface PublishEnv {
@@ -10,6 +18,8 @@ export interface PublishEnv {
     dispatch: (op: Op) => void
     loadMedia: (m: MediaRef) => Promise<Blob | undefined>
     failRate: number
+    //hanya ada di server, karena token oauth disimpan di sana
+    publishOAuth?: (job: OAuthJob) => Promise<PublishResult>
 }
 
 const DEMO_ERRORS = [
@@ -52,7 +62,12 @@ export async function publishCore(env: PublishEnv, postId: string): Promise<Post
             try {
                 if (!acc) throw new Error('Akun tidak ditemukan')
                 const text = t.contentOverride ?? post.content
-                const res = acc.mode === 'demo' ? await publishDemo(acc, env.failRate) : await publishLive(acc, text, files)
+                let res: PublishResult
+                if (acc.mode === 'demo') res = await publishDemo(acc, env.failRate)
+                else if (acc.oauth) {
+                    if (!env.publishOAuth) throw new Error('Akun ini hanya bisa memposting lewat server Post Now (mode server)')
+                    res = await env.publishOAuth({ account: acc, post, text, media: post.media, files })
+                } else res = await publishLive(acc, text, files)
                 env.dispatch({
                     type: 'post.target', postId, accountId: t.accountId,
                     patch: { status: 'published', url: res.url, externalId: res.externalId, publishedAt: new Date().toISOString(), error: undefined },

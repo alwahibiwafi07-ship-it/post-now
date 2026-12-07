@@ -21,6 +21,8 @@ export interface PlatformInfo {
     needsMedia?: 'image' | 'video' | 'any'
     allowVideo: boolean
     live: boolean
+    //login lewat oauth di server post now
+    oauth?: boolean
     liveNote?: string
     fields?: CredentialField[]
     guide?: string
@@ -65,25 +67,26 @@ export const PLATFORMS: Record<Platform, PlatformInfo> = {
         maxChars: 280, maxImages: 4, maxVideos: 1, maxFileMb: 512, allowVideo: true, live: false,
         liveNote: 'API X berbayar dan butuh server OAuth.',
     },
+    //batas file 40 MB karena video diproses di server cloudflare gratis
     instagram: {
         id: 'instagram', name: 'Instagram', short: 'IG', color: '#e1306c',
-        maxChars: 2200, maxImages: 10, maxVideos: 1, maxFileMb: 100, needsMedia: 'any', allowVideo: true, live: false,
-        liveNote: 'Butuh aplikasi Meta yang lolos review.',
+        maxChars: 2200, maxImages: 10, maxVideos: 1, maxFileMb: 40, needsMedia: 'any', allowVideo: true, live: true, oauth: true,
+        liveNote: 'Login lewat server. Akun harus Instagram Business atau Creator.',
     },
     tiktok: {
         id: 'tiktok', name: 'TikTok', short: 'TT', color: '#25f4ee',
-        maxChars: 2200, maxImages: 0, maxVideos: 1, maxFileMb: 287, needsMedia: 'video', allowVideo: true, live: false,
-        liveNote: 'Content Posting API butuh audit dari TikTok.',
+        maxChars: 2200, maxImages: 0, maxVideos: 1, maxFileMb: 40, needsMedia: 'video', allowVideo: true, live: true, oauth: true,
+        liveNote: 'Login lewat server. Sebelum aplikasi TikTok kamu diaudit, video hanya bisa diposting privat.',
     },
     youtube: {
         id: 'youtube', name: 'YouTube', short: 'YT', color: '#ff0033',
-        maxChars: 5000, maxImages: 0, maxVideos: 1, maxFileMb: 2048, needsMedia: 'video', allowVideo: true, live: false,
-        liveNote: 'Upload API butuh verifikasi Google OAuth.',
+        maxChars: 5000, maxImages: 0, maxVideos: 1, maxFileMb: 40, needsMedia: 'video', allowVideo: true, live: true, oauth: true,
+        liveNote: 'Login lewat server. Sebelum proyek Google kamu diaudit, video terupload sebagai privat.',
     },
     facebook: {
         id: 'facebook', name: 'Facebook', short: 'Fb', color: '#1877f2',
-        maxChars: 63206, maxImages: 10, maxVideos: 1, maxFileMb: 1024, allowVideo: true, live: false,
-        liveNote: 'Butuh aplikasi Meta yang lolos review.',
+        maxChars: 63206, maxImages: 10, maxVideos: 1, maxFileMb: 40, allowVideo: true, live: true, oauth: true,
+        liveNote: 'Login lewat server, posting ke Facebook Page yang kamu kelola.',
     },
     linkedin: {
         id: 'linkedin', name: 'LinkedIn', short: 'in', color: '#0a66c2',
@@ -129,6 +132,8 @@ export function validateFor(platform: Platform, mode: AccountMode, text: string,
     if (images.length > p.maxImages) errors.push(`Maksimal ${p.maxImages} gambar`)
     if (videos.length > 0 && !p.allowVideo) errors.push('Video belum didukung')
     if (videos.length > p.maxVideos && p.allowVideo) errors.push(`Maksimal ${p.maxVideos} video`)
+    if (platform === 'instagram' && images.some((m) => m.type && m.type !== 'image/jpeg')) errors.push('Instagram hanya menerima gambar JPEG')
+    if (platform === 'facebook' && media.length > 1) errors.push('Facebook: maksimal 1 gambar atau 1 video per post')
     if (platform !== 'telegram' && platform !== 'discord' && images.length > 0 && videos.length > 0) {
         errors.push('Tidak bisa campur gambar dan video')
     }

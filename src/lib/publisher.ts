@@ -5,7 +5,7 @@ import { publishCore, duePosts, type PublishEnv } from './publishCore'
 import { pickData } from './ops'
 import { useStore } from './store'
 import { api, pull, waitForSync } from './sync'
-import type { PostStatus } from './types'
+import type { Platform, PostStatus } from './types'
 import { errorText, sleep } from './utils'
 
 const localEnv: PublishEnv = {
@@ -50,6 +50,13 @@ export async function checkAccount(accountId: string) {
             store.updateAccount(acc.id, { status: 'ok', lastError: undefined, lastCheckedAt: new Date().toISOString() })
             return true
         }
+        //akun oauth dicek oleh server karena tokennya ada di sana
+        if (acc.oauth) {
+            await waitForSync()
+            const res = await api<{ status: string }>(`/api/accounts/${acc.id}/check`, { method: 'POST' })
+            await pull()
+            return res.status === 'ok'
+        }
         const info = await verifyLive(acc)
         store.updateAccount(acc.id, { ...info, status: 'ok', lastError: undefined, lastCheckedAt: new Date().toISOString() })
         return true
@@ -57,6 +64,25 @@ export async function checkAccount(accountId: string) {
         store.updateAccount(acc.id, { status: 'error', lastError: errorText(e), lastCheckedAt: new Date().toISOString() })
         return false
     }
+}
+
+export interface OAuthProvider {
+    platform: Platform
+    name: string
+    configured: boolean
+    secrets: string[]
+    console: string
+    redirect_uri: string
+}
+
+export const oauthProviders = () => api<OAuthProvider[]>('/api/oauth/providers')
+
+//buka halaman login platform, setelah selesai server mengembalikan ke halaman akun
+export async function startOAuth(platform: Platform, profileId: string) {
+    await waitForSync()
+    const returnTo = location.origin + location.pathname + '#/accounts'
+    const { url } = await api<{ url: string }>(`/api/oauth/${platform}/start`, { method: 'POST', body: JSON.stringify({ profileId, returnTo }) })
+    location.href = url
 }
 
 //ambil like/reply/repost terbaru untuk post live

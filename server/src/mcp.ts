@@ -38,14 +38,20 @@ function post(s: PostNowStore, id: string) {
 }
 
 function accountView(a: Account) {
-    return { id: a.id, profile_id: a.profileId, platform: a.platform, mode: a.mode, name: a.name, handle: a.handle, followers: a.followers, status: a.status, last_error: a.lastError }
+    return {
+        id: a.id, profile_id: a.profileId, platform: a.platform, mode: a.mode, connected_via: a.oauth ? 'oauth login' : a.mode === 'live' ? 'credentials' : 'demo',
+        name: a.name, handle: a.handle, followers: a.followers, default_privacy: a.privacy, status: a.status, last_error: a.lastError,
+    }
 }
 
 function postView(s: PostNowStore, p: Post) {
     return {
         id: p.id,
         status: p.status,
+        title: p.title,
         content: p.content,
+        ai_generated: p.aiGenerated,
+        privacy: p.privacy,
         scheduled_at: p.scheduledAt,
         published_at: p.publishedAt,
         media: p.media.map((m) => ({ name: m.name, kind: m.kind, size: m.size })),
@@ -109,13 +115,19 @@ const tools: Tool[] = [
     {
         name: 'list_platforms',
         title: 'List platforms',
-        description: 'List supported platforms with character limits, media rules, and whether real (live) posting is supported or only demo simulation.',
+        description: 'List supported platforms with character limits, media rules, and how each one connects: "oauth" (the user logs in through a link, e.g. YouTube, TikTok, Instagram, Facebook), "credentials" (token or app password), or demo only.',
         inputSchema: obj({}),
         annotations: { readOnlyHint: true },
-        run: () => PLATFORM_LIST.map((p) => ({
-            id: p.id, name: p.name, max_chars: p.maxChars, max_chars_with_media: p.maxCharsWithMedia, max_images: p.maxImages, max_videos: p.maxVideos,
-            requires_media: p.needsMedia ?? null, live_posting: p.live, note: p.live ? undefined : `${p.liveNote} Demo mode only.`,
-        })),
+        run: (s) => {
+            const ready = new Map(s.providers().map((p) => [p.platform, p.configured]))
+            return PLATFORM_LIST.map((p) => ({
+                id: p.id, name: p.name, max_chars: p.maxChars, max_chars_with_media: p.maxCharsWithMedia, max_images: p.maxImages, max_videos: p.maxVideos,
+                max_file_mb: p.maxFileMb, requires_media: p.needsMedia ?? null, live_posting: p.live,
+                connect_with: p.oauth ? 'oauth' : p.live ? 'credentials' : 'demo only',
+                oauth_ready: p.oauth ? ready.get(p.id) ?? false : undefined,
+                note: p.live ? p.liveNote : `${p.liveNote} Demo mode only.`,
+            }))
+        },
     },
     {
         name: 'list_profiles',
@@ -150,7 +162,7 @@ const tools: Tool[] = [
     {
         name: 'connect_account',
         title: 'Connect account',
-        description: 'Connect a social account. mode "live" posts for real and needs credentials: bluesky {identifier, password (app password), service?}, mastodon {instance, token}, telegram {token, chatId}, discord {webhookUrl}. mode "demo" simulates posting and only needs name and handle; it works for every platform.',
+        description: 'Connect a social account. For youtube, tiktok, instagram and facebook with mode "live", this returns a login_url: give it to the user, they log in and approve, then call list_accounts to get the new account id (the link expires in 15 minutes). Other live platforms need credentials: bluesky {identifier, password (app password), service?}, mastodon {instance, token}, telegram {token, chatId}, discord {webhookUrl}. mode "demo" simulates posting and only needs name and handle; it works for every platform.',
         inputSchema: obj({
             platform: { type: 'string', enum: PLATFORM_IDS },
             mode: { type: 'string', enum: ['live', 'demo'] },
@@ -165,6 +177,12 @@ const tools: Tool[] = [
             if (!profileId || !s.data.profiles.some((p) => p.id === profileId)) throw new ToolError('Profile not found. Create one with create_profile first.')
             const base = { id: uid('a_'), profileId, platform, createdAt: new Date().toISOString(), status: 'ok' as const, lastCheckedAt: new Date().toISOString() }
             let acc: Account
+            if (a.mode === 'live' && PLATFORMS[platform].oauth) {
+                return {
+                    login_url: await s.startOAuth(platform, profileId),
+                    next_step: `Ask the user to open login_url, log in to ${PLATFORMS[platform].name} and approve. Then call list_accounts with platform="${platform}" to get the account id.`,
+                }
+            }
             if (a.mode === 'live') {
                 if (!PLATFORMS[platform].live) throw new ToolError(`${PLATFORMS[platform].name} only supports demo mode. ${PLATFORMS[platform].liveNote}`)
                 const credentials = a.credentials ?? {}
@@ -176,6 +194,35 @@ const tools: Tool[] = [
             }
             s.dispatch({ type: 'account.add', account: acc })
             return accountView(acc)
+        },
+    },
+    {
+        name: 'check_account',
+        title: 'Check account',
+        description: 'Check that a live account login still works and refresh its name and follower count. If it fails, the user must reconnect it with connect_account.',
+        inputSchema: obj({ account_id: { type: 'string' } }, ['account_id']),
+        run: async (s, a) => {
+            const acc = account(s, a.account_id)
+            if (acc.mode === 'demo') return accountView(acc)
+            if (acc.oauth) return accountView(await s.checkAccount(acc.id))
+            try {
+                const info = await verifyLive(acc)
+                s.dispatch({ type: 'account.update', id: acc.id, patch: { ...info, status: 'ok', lastError: undefined, lastCheckedAt: new Date().toISOString() } })
+            } catch (e) {
+                s.dispatch({ type: 'account.update', id: acc.id, patch: { status: 'error', lastError: e instanceof Error ? e.message : String(e), lastCheckedAt: new Date().toISOString() } })
+            }
+            return accountView(account(s, acc.id))
+        },
+    },
+    {
+        name: 'update_account',
+        title: 'Update account',
+        description: 'Change the default privacy of video uploads for a YouTube or TikTok account.',
+        inputSchema: obj({ account_id: { type: 'string' }, default_privacy: { type: 'string', enum: ['public', 'unlisted', 'private'] } }, ['account_id', 'default_privacy']),
+        run: (s, a) => {
+            const acc = account(s, a.account_id)
+            s.dispatch({ type: 'account.update', id: acc.id, patch: { privacy: a.default_privacy } })
+            return accountView(account(s, acc.id))
         },
     },
     {
@@ -197,13 +244,16 @@ const tools: Tool[] = [
     {
         name: 'create_post',
         title: 'Create post',
-        description: 'Create a post for one or more accounts. when="now" publishes immediately and returns per-account results, "schedule" publishes at scheduled_at (the server publishes it even when nobody has the app open), "draft" only saves it. Live accounts post for real, so confirm the content with the user before publishing.',
+        description: 'Create a post for one or more accounts. when="now" publishes immediately and returns per-account results, "schedule" publishes at scheduled_at (the server publishes it even when nobody has the app open), "draft" only saves it. Live accounts post for real, so confirm the content with the user before publishing. For a video (e.g. one made by an AI video tool) pass its public URL in media_urls. Uploading a video can take a minute or two: if the result says still_publishing, call get_post a little later.',
         inputSchema: obj({
-            content: { type: 'string', description: 'Main text of the post' },
+            content: { type: 'string', description: 'Main text: caption, or the description on YouTube' },
+            title: { type: 'string', description: 'Video title for YouTube (max 100 chars) and Facebook videos. Defaults to the first line of content.' },
+            ai_generated: { type: 'boolean', description: 'Label the video as AI-generated / synthetic on YouTube and TikTok. Set true for AI-made videos.' },
+            privacy: { type: 'string', enum: ['public', 'unlisted', 'private'], description: 'Override the account default privacy for YouTube and TikTok uploads' },
             account_ids: { type: 'array', items: { type: 'string' }, minItems: 1 },
             when: { type: 'string', enum: ['now', 'schedule', 'draft'] },
             scheduled_at: { type: 'string', description: 'Required when when="schedule". ISO 8601 with timezone offset, e.g. 2026-12-08T19:00:00+07:00' },
-            media_urls: { type: 'array', items: { type: 'string' }, description: 'Public https URLs of images or videos (max 25 MB each). The server downloads them.' },
+            media_urls: { type: 'array', items: { type: 'string' }, description: 'Public https URLs of images or videos (max 40 MB each). The server downloads them.' },
             per_account_content: { type: 'object', additionalProperties: { type: 'string' }, description: 'Optional custom text per account id, e.g. a shorter version for X' },
         }, ['content', 'account_ids', 'when']),
         run: async (s, a) => {
@@ -231,6 +281,9 @@ const tools: Tool[] = [
                 id: uid('post_'),
                 profileId: account(s, ids[0]).profileId,
                 content: a.content,
+                title: a.title || undefined,
+                aiGenerated: a.ai_generated ?? undefined,
+                privacy: a.privacy ?? undefined,
                 media,
                 targets: ids.map((id) => ({ accountId: id, status: 'pending', contentOverride: per[id] })),
                 status: a.when === 'draft' ? 'draft' : 'scheduled',
@@ -239,7 +292,7 @@ const tools: Tool[] = [
                 updatedAt: now,
             }
             s.dispatch({ type: 'post.save', post: p })
-            if (a.when === 'now') await s.publish(p.id)
+            if (a.when === 'now' && !(await s.publishWait(p.id))) return { still_publishing: true, ...postView(s, post(s, p.id)) }
             return postView(s, post(s, p.id))
         },
     },
@@ -312,7 +365,7 @@ const tools: Tool[] = [
             const pending = p.targets.filter((t) => t.status !== 'published').map((t) => t.accountId)
             const problems = validate(s, pending, p.content, p.media, Object.fromEntries(p.targets.filter((t) => t.contentOverride).map((t) => [t.accountId, t.contentOverride!])))
             if (problems.length) throw new ToolError('Content is not valid:\n- ' + problems.join('\n- '))
-            await s.publish(p.id)
+            if (!(await s.publishWait(p.id))) return { still_publishing: true, ...postView(s, post(s, p.id)) }
             return postView(s, post(s, p.id))
         },
     },
@@ -323,7 +376,7 @@ const tools: Tool[] = [
         inputSchema: obj({}),
         run: async (s) => {
             const failed = s.data.posts.filter((p) => p.status === 'failed' || p.status === 'partial')
-            for (const p of failed) await s.publish(p.id)
+            await Promise.all(failed.map((p) => s.publishWait(p.id)))
             return failed.map((p) => postView(s, post(s, p.id)))
         },
     },
@@ -417,7 +470,7 @@ const tools: Tool[] = [
     },
 ]
 
-const INSTRUCTIONS = 'Post Now is a social media scheduler. Typical flow: get_overview -> list_accounts -> validate_post -> create_post. Live accounts publish for real, so confirm the final text and accounts with the user before using when="now". Times are ISO 8601; include the user timezone offset.'
+const INSTRUCTIONS = 'Post Now is a social media scheduler that posts to the user\'s own accounts (YouTube, TikTok, Instagram, Facebook, Bluesky, Mastodon, Telegram, Discord). Typical flow: get_overview -> list_accounts -> validate_post -> create_post. To post a video made by an AI video tool, pass its public URL in media_urls and set ai_generated=true. If an account is missing, call connect_account and give the user the login_url. Live accounts publish for real, so confirm the final text and accounts with the user before using when="now". Times are ISO 8601; include the user timezone offset.'
 
 interface RpcMessage {
     jsonrpc: '2.0'
@@ -436,7 +489,7 @@ async function handleMessage(s: PostNowStore, msg: RpcMessage) {
             return reply({
                 protocolVersion: msg.params?.protocolVersion ?? '2025-06-18',
                 capabilities: { tools: { listChanged: false } },
-                serverInfo: { name: 'post-now', title: 'Post Now', version: '1.0.0' },
+                serverInfo: { name: 'post-now', title: 'Post Now', version: '1.1.0' },
                 instructions: INSTRUCTIONS,
             })
         case 'ping':
