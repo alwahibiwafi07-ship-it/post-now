@@ -134,6 +134,12 @@ export default function Layout() {
                     {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
                 </button>
             </div>
+            {/* halaman statis, wajib ada untuk pendaftaran aplikasi tiktok, google, meta */}
+            <div className="muted -mt-3 flex justify-center gap-3 text-[11px]">
+                <a href={`${import.meta.env.BASE_URL}privacy.html`} className="hover:text-brand-500">Kebijakan Privasi</a>
+                <span>·</span>
+                <a href={`${import.meta.env.BASE_URL}terms.html`} className="hover:text-brand-500">Ketentuan Layanan</a>
+            </div>
         </div>
     )
 

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+        <title>Privacy Policy - Post Now</title>
+        <style>
+            body { margin: 0; font: 16px/1.65 system-ui, -apple-system, 'Segoe UI', sans-serif; color: #27272a; background: #fafafa; }
+            main { max-width: 760px; margin: 0 auto; padding: 48px 24px 80px; }
+            header { display: flex; align-items: center; gap: 10px; margin-bottom: 32px; }
+            header img { width: 36px; height: 36px; }
+            header a { font-weight: 800; font-size: 20px; color: inherit; text-decoration: none; }
+            header span { color: #f2552c; }
+            h1 { font-size: 32px; margin: 0 0 4px; }
+            h2 { font-size: 20px; margin: 36px 0 8px; }
+            a { color: #d9431c; }
+            .muted { color: #71717a; font-size: 14px; }
+            footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid #e4e4e7; font-size: 14px; }
+        </style>
+    </head>
+    <body>
+        <main>
+            <header>
+                <img src="./favicon.svg" alt="" />
+                <a href="./">Post<span>Now</span></a>
+            </header>
+
+            <h1>Privacy Policy</h1>
+            <p class="muted">Effective date: December 8, 2026</p>
+
+            <p>Post Now is an open-source social media scheduler. It lets its owner connect their own social media accounts (such as YouTube, TikTok, Instagram and Facebook), prepare posts and videos, and publish them right away, on a schedule, or through an AI assistant connected with the Model Context Protocol (MCP). This policy explains what information Post Now handles and how.</p>
+
+            <h2>Information we access</h2>
+            <p>When you connect a social media account, Post Now receives only what the platform shares after you approve it:</p>
+            <ul>
+                <li>Basic profile information: account ID, display name, username and follower count.</li>
+                <li>Access tokens and refresh tokens that let Post Now publish on your behalf.</li>
+                <li>For Facebook, the list of Pages you manage and their Page tokens, so you can choose where to post.</li>
+            </ul>
+            <p>Post Now also stores the content you create in it: captions, titles, images, videos, schedules and the result of each post (post ID and link).</p>
+
+            <h2>How we use it</h2>
+            <ul>
+                <li>To show which accounts are connected.</li>
+                <li>To upload and publish the content you choose, to the accounts you choose, at the time you choose.</li>
+                <li>To show the status and link of each published post.</li>
+            </ul>
+            <p>Post Now never posts anything you did not create or request, does not read your private messages, and does not use your data for advertising or for training AI models.</p>
+
+            <h2>Where it is stored</h2>
+            <p>Account tokens and content are stored on the Post Now server, which runs on Cloudflare Workers with Durable Object storage. Tokens are kept only on the server and are never sent to the browser or to the AI assistant. Content created in local mode stays in your own browser (localStorage and IndexedDB).</p>
+
+            <h2>Sharing</h2>
+            <p>Post Now does not sell, rent or share your information. Your content is sent only to the platform you publish it to (for example YouTube or TikTok). Each platform then handles it under its own privacy policy.</p>
+
+            <h2>Google and YouTube</h2>
+            <p>Post Now uses YouTube API Services to upload videos to your channel. By connecting YouTube you also agree to the <a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a>, and Google handles your data under the <a href="https://policies.google.com/privacy">Google Privacy Policy</a>. Post Now's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+
+            <h2>Keeping and deleting your data</h2>
+            <p>Data is kept until you delete it. You can remove it at any time:</p>
+            <ul>
+                <li>Disconnect an account on the Accounts page. Its tokens are deleted from the server immediately.</li>
+                <li>Delete posts and media on the Posts page, or reset all data on the Settings page.</li>
+                <li>Revoke access from the platform itself: <a href="https://myaccount.google.com/permissions">Google account permissions</a>, TikTok (Settings and privacy, Security, Apps and services permissions), Instagram and Facebook (Settings, Apps and websites).</li>
+            </ul>
+            <p id="data-deletion">To ask for deletion of any data you cannot remove yourself, open a request at <a href="https://github.com/alwahibiwafi07-ship-it/post-now/issues">github.com/alwahibiwafi07-ship-it/post-now/issues</a>. It will be deleted within 30 days.</p>
+
+            <h2>Security</h2>
+            <p>All traffic uses HTTPS. The server and its MCP endpoint require a secret API key, and links to uploaded media expire after two hours.</p>
+
+            <h2>Children</h2>
+            <p>Post Now is not intended for children under 13 and does not knowingly collect their information.</p>
+
+            <h2>Changes</h2>
+            <p>If this policy changes, the new version will be posted on this page with a new effective date.</p>
+
+            <h2>Contact</h2>
+            <p>Questions about this policy can be sent through <a href="https://github.com/alwahibiwafi07-ship-it/post-now/issues">GitHub issues</a>.</p>
+
+            <footer>
+                <a href="./">Open Post Now</a> · <a href="./terms.html">Terms of Service</a>
+            </footer>
+        </main>
+    </body>
+</html>
