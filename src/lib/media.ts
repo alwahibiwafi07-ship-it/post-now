@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { MediaRef } from './types'
 import { uid } from './utils'
+import { useStore } from './store'
 
 //file media disimpan di indexeddb karena localstorage terlalu kecil
 const DB_NAME = 'post-now-media'
@@ -29,17 +30,53 @@ async function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRe
     })
 }
 
-export async function saveMedia(file: File): Promise<MediaRef> {
-    const id = uid('m_')
-    await run('readwrite', (s) => s.put(file, id))
-    return { id, name: file.name, type: file.type, size: file.size, kind: file.type.startsWith('video') ? 'video' : 'image' }
+//id berawalan srv_ artinya file ada di server post now
+function serverCfg() {
+    return useStore.getState().server
 }
 
-export function getMedia(id: string) {
+function serverUrl(path: string) {
+    return serverCfg()!.url.replace(/\/$/, '') + path
+}
+
+export async function saveMedia(file: File): Promise<MediaRef> {
+    const kind = file.type.startsWith('video') ? 'video' : 'image'
+    if (serverCfg()) {
+        const res = await fetch(serverUrl('/api/media'), {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${serverCfg()!.key}`, 'Content-Type': file.type, 'X-File-Name': encodeURIComponent(file.name) },
+            body: file,
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || 'Upload gagal')
+        return data as MediaRef
+    }
+    const id = uid('m_')
+    await run('readwrite', (s) => s.put(file, id))
+    return { id, name: file.name, type: file.type, size: file.size, kind }
+}
+
+const cache = new Map<string, Blob>()
+
+export async function getMedia(id: string): Promise<Blob | undefined> {
+    if (id.startsWith('srv_')) {
+        if (cache.has(id)) return cache.get(id)
+        if (!serverCfg()) return undefined
+        const res = await fetch(serverUrl('/api/media/' + id), { headers: { Authorization: `Bearer ${serverCfg()!.key}` } })
+        if (!res.ok) return undefined
+        const blob = await res.blob()
+        cache.set(id, blob)
+        return blob
+    }
     return run<Blob | undefined>('readonly', (s) => s.get(id))
 }
 
-export function deleteMedia(id: string) {
+export async function deleteMedia(id: string) {
+    if (id.startsWith('srv_')) {
+        cache.delete(id)
+        if (serverCfg()) await fetch(serverUrl('/api/media/' + id), { method: 'DELETE', headers: { Authorization: `Bearer ${serverCfg()!.key}` } })
+        return
+    }
     return run('readwrite', (s) => s.delete(id))
 }
 

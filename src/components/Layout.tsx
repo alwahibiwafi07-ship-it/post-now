@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import {
-    AtSign, CalendarDays, ChartColumn, CircleCheck, CircleX, Inbox, Info, Layers, LayoutDashboard, ListTodo, Menu, Moon, Send, Settings, SquarePen, Sun, X,
+    AtSign, CalendarDays, ChartColumn, CircleCheck, CircleX, Inbox, Info, Layers, LayoutDashboard, ListTodo, Menu, Moon, Send, Settings, Sparkles, SquarePen, Sun, X,
 } from 'lucide-react'
 import { useStore } from '../lib/store'
 import { useScheduler } from '../lib/publisher'
+import { useSync } from '../lib/sync'
 import { useToasts } from '../lib/toast'
 import { cn } from '../lib/utils'
 
@@ -17,6 +18,7 @@ const nav = [
     { to: '/analytics', label: 'Analitik', icon: ChartColumn },
     { to: '/accounts', label: 'Akun', icon: AtSign },
     { to: '/profiles', label: 'Profil', icon: Layers },
+    { to: '/connect', label: 'Server & AI', icon: Sparkles },
     { to: '/settings', label: 'Pengaturan', icon: Settings },
 ]
 
@@ -81,6 +83,9 @@ function Toaster() {
 export default function Layout() {
     useTheme()
     useScheduler()
+    useSync()
+    const server = useStore((s) => s.server)
+    const syncStatus = useStore((s) => s.syncStatus)
     const [open, setOpen] = useState(false)
     const location = useLocation()
     const unread = useStore((s) => s.conversations.filter((c) => c.unread).length)
@@ -117,7 +122,10 @@ export default function Layout() {
                 ))}
             </nav>
             <div className="flex items-center justify-between rounded-xl bg-zinc-100 p-3 text-xs dark:bg-zinc-800/60">
-                <span className="muted">Gratis, tanpa langganan</span>
+                <Link to="/connect" className="muted flex items-center gap-2" title={server?.url}>
+                    <span className={cn('size-2 rounded-full', !server ? 'bg-zinc-400' : syncStatus === 'error' ? 'bg-red-500' : 'bg-emerald-500')} />
+                    {!server ? 'Mode lokal' : syncStatus === 'error' ? 'Server error' : 'Server tersambung'}
+                </Link>
                 <button
                     onClick={() => updateSettings({ theme: dark ? 'light' : 'dark' })}
                     className="rounded-lg p-1.5 hover:bg-white dark:hover:bg-zinc-700"

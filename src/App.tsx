@@ -9,6 +9,7 @@ import Profiles from './pages/Profiles'
 import Analytics from './pages/Analytics'
 import Inbox from './pages/Inbox'
 import SettingsPage from './pages/Settings'
+import Connect from './pages/Connect'
 
 export default function App() {
     return (
@@ -24,6 +25,7 @@ export default function App() {
                 <Route path="analytics" element={<Analytics />} />
                 <Route path="inbox" element={<Inbox />} />
                 <Route path="settings" element={<SettingsPage />} />
+                <Route path="connect" element={<Connect />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
         </Routes>
