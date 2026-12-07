@@ -292,8 +292,10 @@ const tools: Tool[] = [
                 updatedAt: now,
             }
             s.dispatch({ type: 'post.save', post: p })
-            if (a.when === 'now' && !(await s.publishWait(p.id))) return { still_publishing: true, ...postView(s, post(s, p.id)) }
-            return postView(s, post(s, p.id))
+            const demo = ids.filter((id) => account(s, id).mode === 'demo')
+            const note = demo.length ? { demo_warning: `${demo.length} target account(s) are demo accounts: posting there is only simulated, nothing appears on the real platform.` } : {}
+            if (a.when === 'now' && !(await s.publishWait(p.id))) return { still_publishing: true, ...note, ...postView(s, post(s, p.id)) }
+            return { ...note, ...postView(s, post(s, p.id)) }
         },
     },
     {
@@ -470,7 +472,7 @@ const tools: Tool[] = [
     },
 ]
 
-const INSTRUCTIONS = 'Post Now is a social media scheduler that posts to the user\'s own accounts (YouTube, TikTok, Instagram, Facebook, Bluesky, Mastodon, Telegram, Discord). Typical flow: get_overview -> list_accounts -> validate_post -> create_post. To post a video made by an AI video tool, pass its public URL in media_urls and set ai_generated=true. If an account is missing, call connect_account and give the user the login_url. Live accounts publish for real, so confirm the final text and accounts with the user before using when="now". Times are ISO 8601; include the user timezone offset.'
+const INSTRUCTIONS = 'Post Now is a social media scheduler that posts to the user\'s own accounts (YouTube, TikTok, Instagram, Facebook, Bluesky, Mastodon, Telegram, Discord). Typical flow: get_overview -> list_accounts -> validate_post -> create_post. To post a video made by an AI video tool, pass its public URL in media_urls and set ai_generated=true. If an account is missing, call connect_account and give the user the login_url. Accounts with mode "demo" only simulate posting: never tell the user a post on a demo account is really published, and prefer live accounts when the user asks to post to their real social media. Live accounts publish for real, so confirm the final text and accounts with the user before using when="now". Times are ISO 8601; include the user timezone offset.'
 
 interface RpcMessage {
     jsonrpc: '2.0'
