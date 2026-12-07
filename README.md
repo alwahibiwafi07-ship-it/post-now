@@ -37,13 +37,72 @@ Fitur khusus akun live:
 
 ## Cara kerja
 
-Tidak ada backend. Semua data (profil, akun, post, token) disimpan di `localStorage` browser, dan file media disimpan di `IndexedDB`. Penjadwal mengecek post yang sudah waktunya setiap 15 detik selama tab terbuka. Post yang terlewat saat tab ditutup langsung diproses ketika aplikasi dibuka lagi.
+Dalam **mode lokal** (bawaan) tidak ada backend. Semua data (profil, akun, post, token) disimpan di `localStorage` browser, dan file media disimpan di `IndexedDB`. Penjadwal mengecek post yang sudah waktunya setiap 15 detik selama tab terbuka. Post yang terlewat saat tab ditutup langsung diproses ketika aplikasi dibuka lagi. Untuk jadwal yang jalan 24 jam dan koneksi ke AI, pakai **mode server** (lihat di bawah).
 
 > Token akun live hanya tersimpan di browser kamu dan dikirim langsung ke platform terkait. Jangan pakai di komputer umum.
 
+## Server & MCP (hubungkan ke AI)
+
+Selain mode lokal, Post Now punya server opsional di folder [server/](server/) yang berjalan di **Cloudflare Workers** (paket gratis, tanpa kartu kredit). Dengan server:
+
+- Post terjadwal diterbitkan oleh cron tiap menit, **walaupun browser ditutup**.
+- Data tersimpan di Durable Object (SQLite), jadi bisa dibuka dari banyak perangkat.
+- AI (Claude, Cursor, dan klien MCP lain) bisa mengelola post lewat endpoint **MCP** di `/mcp`.
+
+### Tools MCP
+
+| Tool | Fungsi |
+| --- | --- |
+| `get_overview` | Waktu server, jumlah post per status, jadwal terdekat |
+| `list_platforms` | Batas karakter, aturan media, live atau demo |
+| `list_profiles`, `create_profile` | Kelola profil |
+| `list_accounts`, `connect_account` | Lihat dan hubungkan akun (live atau demo) |
+| `validate_post` | Cek konten tanpa membuat post |
+| `create_post` | Posting sekarang, jadwalkan, atau simpan draft (media lewat URL) |
+| `list_posts`, `get_post`, `update_post`, `delete_post` | Kelola post |
+| `publish_post`, `retry_failed_posts` | Terbitkan sekarang atau coba ulang yang gagal |
+| `get_analytics`, `best_time_to_post` | Analitik dan jam terbaik |
+| `list_inbox`, `reply_inbox` | Baca dan balas pesan/komentar |
+
+Contoh perintah ke AI: *"Lihat akun saya, lalu jadwalkan post promo besok jam 7 malam ke semua akun Kopi Senja."*
+
+### Deploy server (sekali saja)
+
+1. Buat akun gratis di [dash.cloudflare.com](https://dash.cloudflare.com). Buka menu **Workers & Pages** sekali supaya subdomain `*.workers.dev` kamu dibuat.
+2. Di folder proyek:
+   ```bash
+   npm install
+   npx wrangler login
+   npm run server:deploy
+   cd server && npx wrangler secret put API_KEY
+   ```
+   Isi `API_KEY` dengan kunci rahasia buatan sendiri, misalnya hasil `node -e "console.log(crypto.randomUUID())"`.
+3. Wrangler menampilkan alamat seperti `https://post-now-api.namakamu.workers.dev`.
+4. Di web Post Now, buka **Server & AI**, isi alamat dan API key, lalu klik **Sambungkan**.
+
+**Deploy otomatis lewat GitHub Actions** (opsional): isi secret repo di *Settings > Secrets and variables > Actions*:
+`CLOUDFLARE_API_TOKEN` (buat di Cloudflare: *My Profile > API Tokens > template "Edit Cloudflare Workers"*), `CLOUDFLARE_ACCOUNT_ID`, dan `POSTNOW_API_KEY`. Setelah itu setiap push ke `main` yang mengubah server langsung di-deploy.
+
+### Hubungkan AI
+
+- **Claude Code:** `claude mcp add --transport http post-now https://ALAMAT/mcp --header "Authorization: Bearer API_KEY"`
+- **Claude.ai / Claude Desktop:** *Settings > Connectors > Add custom connector*, URL: `https://ALAMAT/mcp?key=API_KEY`
+- **Cursor / VS Code / lainnya:** `{"mcpServers": {"post-now": {"url": "https://ALAMAT/mcp", "headers": {"Authorization": "Bearer API_KEY"}}}}`
+
+Halaman **Server & AI** di web menampilkan perintah ini lengkap dengan alamat dan kunci kamu.
+
+### Menjalankan server di komputer
+
+```bash
+echo API_KEY=dev-key > server/.dev.vars
+npm run server:dev
+```
+
+Server lokal ada di `http://127.0.0.1:8787` (MCP di `/mcp`). Buka `http://127.0.0.1:8787/__scheduled` untuk menjalankan cron secara manual.
+
 ## Teknologi
 
-React 19, TypeScript, Vite, Tailwind CSS 4, Zustand, React Router, Lucide Icons. Deploy otomatis ke GitHub Pages lewat GitHub Actions.
+React 19, TypeScript, Vite, Tailwind CSS 4, Zustand, React Router, Lucide Icons. Server: Cloudflare Workers, Durable Objects (SQLite), cron trigger, dan MCP (Streamable HTTP, ditulis tanpa SDK). Logika validasi, posting, dan perubahan data ([src/lib/ops.ts](src/lib/ops.ts), [src/lib/publishCore.ts](src/lib/publishCore.ts)) dipakai bersama oleh browser dan server. Deploy otomatis ke GitHub Pages dan Cloudflare lewat GitHub Actions.
 
 ## Menjalankan di komputer
 
@@ -59,6 +118,9 @@ Buka alamat yang muncul di terminal. Untuk build produksi: `npm run build`.
 ```
 src/
   components/   komponen UI (layout, preview post, badge platform)
-  lib/          logika: store, adapter API tiap platform, penjadwal, analitik
-  pages/        halaman (dashboard, composer, kalender, inbox, dll)
+  lib/          logika: store, adapter API tiap platform, penjadwal, analitik, sinkron server
+  pages/        halaman (dashboard, composer, kalender, inbox, server & AI, dll)
+server/
+  src/index.ts  worker, durable object, cron, api untuk web
+  src/mcp.ts    endpoint mcp dan semua tools untuk AI
 ```
