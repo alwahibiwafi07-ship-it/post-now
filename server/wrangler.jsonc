@@ -1,0 +1,13 @@
+{
+    "$schema": "../node_modules/wrangler/config-schema.json",
+    "name": "post-now-api",
+    "main": "src/index.ts",
+    "compatibility_date": "2026-11-20",
+    "durable_objects": {
+        "bindings": [{ "name": "POSTNOW", "class_name": "PostNowStore" }]
+    },
+    "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PostNowStore"] }],
+    //cek post terjadwal tiap menit
+    "triggers": { "crons": ["* * * * *"] },
+    "observability": { "enabled": true }
+}
