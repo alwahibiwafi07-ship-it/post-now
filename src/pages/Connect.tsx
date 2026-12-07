@@ -43,8 +43,10 @@ export default function Connect() {
         setLoading(true)
         try {
             const cfg = { url: url.trim().replace(/\/$/, ''), key: key.trim() }
-            const how = await connectServer(cfg)
-            toast.success(how === 'upload' ? 'Tersambung. Data di browser dikirim ke server.' : 'Tersambung. Data diambil dari server.')
+            const r = await connectServer(cfg)
+            if (r.how === 'download') toast.success('Tersambung. Data diambil dari server.')
+            else toast.success(`Tersambung. Data browser dikirim ke server${r.uploaded ? `, termasuk ${r.uploaded} file media` : ''}.`)
+            if (r.failed) toast.error(`${r.failed} file media tidak ditemukan di browser dan tidak ikut terkirim`)
         } catch (e) {
             toast.error('Gagal tersambung: ' + errorText(e))
         } finally {
